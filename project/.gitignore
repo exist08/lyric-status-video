@@ -1,0 +1,7 @@
+node_modules/
+out/
+.venv/
+# Songs you render belong to their owners: keep them out of git.
+public/lyric/*/
+!public/lyric/fonts/
+!public/lyric/example/

@@ -1,0 +1,8 @@
+# One sung line per row. Optional [mm:ss.xx] = when the line starts.
+# "/" splits cards, "|" splits WHITE TOP word | blue script word.
+[00:00.20] Raaton | Mein / Teri | Yaadein
+[00:02.87] Dil | Ki baat / Bin | Kahe
+[00:05.53] Sapno | Mein / Tu hi | Tu
+[00:08.20] Har | Pal
+# Credit card: top word only (nothing after "|").
+[00:09.53] Your Name |

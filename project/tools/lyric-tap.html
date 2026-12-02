@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Lyric tap-sync</title>
+<style>
+  :root { color-scheme: dark; --fg:#e8e8e8; --mut:#8a8a8a; --acc:#2fb0ff; --line:#2a2a2a; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.45 -apple-system, system-ui, sans-serif; background:#111; color:var(--fg); }
+  main { display:grid; grid-template-columns: 1fr 300px; gap:20px; padding:20px; max-width:1100px; margin:auto; }
+  h1 { font-size:18px; margin:0 0 4px; }
+  p.mut, .mut { color:var(--mut); margin:0 0 12px; }
+  textarea { width:100%; background:#0b0b0b; color:var(--fg); border:1px solid var(--line); border-radius:6px; padding:8px; font:13px/1.4 ui-monospace, Menlo, monospace; }
+  button, input[type=number] { background:#1d1d1d; color:var(--fg); border:1px solid #333; border-radius:6px; padding:6px 10px; font:inherit; }
+  button:hover { border-color:#555; } button.pri { background:var(--acc); color:#001; border-color:var(--acc); font-weight:600; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:10px 0; }
+  ol { margin:0; padding:0; list-style:none; max-height:44vh; overflow:auto; border:1px solid var(--line); border-radius:6px; }
+  li { display:grid; grid-template-columns: 70px 1fr; padding:4px 8px; border-bottom:1px solid #1b1b1b; cursor:pointer; }
+  li.cur { background:#0e2a3d; } li.next { outline:1px dashed #2fb0ff55; }
+  li .t { color:var(--acc); font-variant-numeric: tabular-nums; }
+  .stage { aspect-ratio:9/16; background:#000; border-radius:8px; position:relative; overflow:hidden; display:flex; align-items:center; justify-content:center; }
+  .grp { position:relative; transform:translateX(-4%); }
+  .top { font:800 26px 'Avenir Next', Montserrat, sans-serif; letter-spacing:1px; color:#fff; text-shadow:0 0 6px #fff7; }
+  .scr { position:absolute; left:47%; top:9px; font:64px 'Savoye LET', 'Snell Roundhand', cursive; color:#2fb0ff; transform:rotate(-5deg); white-space:nowrap;
+         -webkit-text-stroke:3px #000; paint-order:stroke fill; text-shadow:0 0 4px #0096ffe6, 0 0 12px #0096ffaa, 0 0 26px #0096ff66; }
+  kbd { background:#222; border:1px solid #444; border-bottom-width:2px; border-radius:4px; padding:0 5px; font:12px ui-monospace, monospace; }
+  .clock { font:600 22px ui-monospace, monospace; color:var(--acc); }
+</style>
+</head>
+<body>
+<main>
+  <section>
+    <h1>Lyric tap-sync</h1>
+    <p class="mut">Load the song, paste one card per line as <code>TOP | script</code> (or paste a props JSON to fix its times), press Start, then tap <kbd>Space</kbd> on the first syllable of each card.</p>
+    <div class="row">
+      <input type="file" id="file" accept="audio/*,video/*">
+      <label>clip from <input type="number" id="from" value="0" step="0.1" style="width:80px"> s</label>
+      <label>to <input type="number" id="to" value="" step="0.1" style="width:80px" placeholder="end"> s</label>
+    </div>
+    <textarea id="src" rows="8" placeholder="Raaton | Mein&#10;Teri | Yaadein&#10;Dil | Ki baat&#10;Bin | Kahe"></textarea>
+    <div class="row">
+      <button class="pri" id="start">Start (tap mode)</button>
+      <button id="play">Play / pause</button>
+      <button id="review">Review from start</button>
+      <span class="clock" id="clock">0.00</span>
+    </div>
+    <p class="mut"><kbd>Space</kbd> mark next card · <kbd>⌫</kbd> undo last mark · <kbd>←</kbd>/<kbd>→</kbd> nudge selected card ±1 frame (<kbd>⇧</kbd> ±5) · click a card to select it and hear it from 1 s before · <kbd>P</kbd> play/pause</p>
+    <ol id="list"></ol>
+    <div class="row"><button id="export">Export props JSON</button><button id="copy">Copy</button><button id="dl">Download</button>
+      <label>public audio path <input id="apath" value="lyric/NAME/audio.m4a" style="width:220px;background:#1d1d1d;color:#eee;border:1px solid #333;border-radius:6px;padding:6px"></label></div>
+    <textarea id="out" rows="8" readonly></textarea>
+  </section>
+  <aside>
+    <div class="stage"><div class="grp" id="grp"><span class="top" id="pTop"></span><span class="scr" id="pScr"></span></div></div>
+    <p class="mut" style="margin-top:8px">Preview is approximate (no blur-in); the Remotion render is the real look.</p>
+  </aside>
+</main>
+<audio id="au"></audio>
+<script>
+const $ = (id) => document.getElementById(id);
+const au = $("au");
+let cards = [];       // {top, script, t|null, ...extra}
+let tapIdx = 0, sel = -1, tapping = false;
+const FR = 1 / 30;
+const clipFrom = () => parseFloat($("from").value) || 0;
+
+$("file").onchange = (e) => { const f = e.target.files[0]; if (f) au.src = URL.createObjectURL(f); };
+
+function parseSrc() {
+  const txt = $("src").value.trim();
+  if (txt.startsWith("{")) {
+    const j = JSON.parse(txt);
+    if (j.audio) $("apath").value = j.audio;
+    if (j.audioOffset) $("from").value = j.audioOffset;
+    if (j.durationSec) $("to").value = (j.audioOffset || 0) + j.durationSec;
+    return j.cards.map((c) => ({ ...c, t: c.t + (j.audioOffset || 0) }));
+  }
+  return txt.split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#")).map((l) => {
+    const [top, script = ""] = l.split("|").map((s) => s.trim());
+    return { top, script, t: null };
+  });
+}
+
+function render() {
+  const L = $("list"); L.innerHTML = "";
+  const now = au.currentTime;
+  const cur = curIdx(now);
+  cards.forEach((c, i) => {
+    const li = document.createElement("li");
+    li.className = (i === cur ? "cur " : "") + (tapping && i === tapIdx ? "next " : "") ;
+    if (i === sel) li.style.background = "#24324a";
+    li.innerHTML = `<span class="t">${c.t == null ? "—" : (c.t - clipFrom()).toFixed(2)}</span><span>${c.top.toUpperCase()} <i style="color:#2fb0ff">${c.script || ""}</i></span>`;
+    li.onclick = () => { sel = i; if (c.t != null) { au.currentTime = Math.max(0, c.t - 1); au.play(); } render(); };
+    L.appendChild(li);
+  });
+}
+function curIdx(now) { let k = -1; cards.forEach((c, i) => { if (c.t != null && c.t <= now) k = i; }); return k; }
+
+$("start").onclick = () => {
+  cards = parseSrc(); if (!cards.length) return alert("Paste the lyric cards first");
+  if (!au.src) return alert("Load the audio first");
+  const keep = cards.every((c) => c.t != null) && confirm("Cards already have times. Keep them and only re-tap from the selected card?");
+  tapIdx = keep ? Math.max(0, sel) : 0;
+  if (!keep) cards.forEach((c) => (c.t = null));
+  tapping = true; au.currentTime = keep && cards[tapIdx].t != null ? Math.max(0, cards[tapIdx].t - 2) : clipFrom(); au.play(); render();
+};
+$("play").onclick = () => (au.paused ? au.play() : au.pause());
+$("review").onclick = () => { if (!cards.length) cards = parseSrc(); tapping = false; au.currentTime = clipFrom(); au.play(); };
+
+document.addEventListener("keydown", (e) => {
+  if (e.target.tagName === "TEXTAREA" || e.target.tagName === "INPUT") return;
+  if (e.code === "Space") {
+    e.preventDefault();
+    if (tapping && tapIdx < cards.length) { cards[tapIdx].t = Math.round(au.currentTime / FR) * FR - 0.03; tapIdx++; if (tapIdx >= cards.length) tapping = false; render(); }
+  } else if (e.code === "Backspace") {
+    e.preventDefault(); if (tapIdx > 0) { tapIdx--; cards[tapIdx].t = null; tapping = true; render(); }
+  } else if ((e.code === "ArrowLeft" || e.code === "ArrowRight") && sel >= 0 && cards[sel].t != null) {
+    e.preventDefault(); cards[sel].t += (e.code === "ArrowLeft" ? -1 : 1) * FR * (e.shiftKey ? 5 : 1);
+    au.currentTime = Math.max(0, cards[sel].t - 0.6); au.play(); render();
+  } else if (e.code === "KeyP") { au.paused ? au.play() : au.pause(); }
+});
+
+function exportJSON() {
+  const from = clipFrom(); const to = parseFloat($("to").value);
+  const done = cards.filter((c) => c.t != null).sort((a, b) => a.t - b.t);
+  const last = done[done.length - 1];
+  const durationSec = +(isFinite(to) ? to - from : (last ? last.t - from + 2.5 : 5)).toFixed(3);
+  const out = { audio: $("apath").value, audioOffset: from, durationSec,
+    cards: done.map(({ t, ...rest }) => { const c = { t: +(t - from).toFixed(3), ...rest }; if (!c.script) delete c.script; return c; }) };
+  $("out").value = JSON.stringify(out, null, 1);
+  return $("out").value;
+}
+$("export").onclick = exportJSON;
+$("copy").onclick = () => navigator.clipboard.writeText(exportJSON());
+$("dl").onclick = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([exportJSON()], { type: "application/json" })); a.download = "song.json"; a.click(); };
+
+let lastCur = -2;
+(function tick() {
+  const now = au.currentTime; $("clock").textContent = (now - clipFrom()).toFixed(2);
+  const to = parseFloat($("to").value); if (isFinite(to) && now >= to && !au.paused) au.pause();
+  const k = curIdx(now);
+  if (k !== lastCur) { lastCur = k; const c = cards[k]; $("pTop").textContent = c ? c.top.toUpperCase() : ""; $("pScr").textContent = c ? c.script || "" : ""; render(); }
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

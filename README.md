@@ -1,0 +1,59 @@
+# lyric-status-video
+
+A [Claude Code](https://claude.com/claude-code) skill that turns a song and its lyrics into a vertical **black-screen lyrics status video** (9:16, for WhatsApp/Instagram/YouTube Shorts). Each lyric beat gets a card: a bold white word with a moving shimmer, an overlapping neon script word, a blur-zoom entrance and a fade out, cut to the song.
+
+Preview: [`references/example_preview.mp4`](references/example_preview.mp4)
+
+![Four example cards](references/cards.png)
+
+## Install
+
+Copy this folder into your skills directory:
+
+```bash
+# for all your projects
+cp -R lyric-status-video ~/.claude/skills/
+# or for one project
+cp -R lyric-status-video .claude/skills/
+```
+
+Then ask Claude something like *"make a lyric status video from song.mp3, 0:42 to 1:03, lyrics below"*. Claude sets up the bundled Remotion project the first time.
+
+Requirements: Node 18+, ffmpeg, Python 3.
+
+## Use it without Claude
+
+```bash
+cp -R lyric-status-video/project my-lyric-video && cd my-lyric-video
+npm install
+npx remotion render src/index.ts LyricStatus out/example.mp4          # renders the example
+npm run studio                                                         # live preview
+```
+
+A song is a JSON file of cards (`src/songs/<name>.json`). Times come from you, an LRC file, `tools/lyric_cards.py` (lyrics + line times → cards, snapped to vocal onsets), or `tools/lyric-tap.html` (play the song, tap Space on every card). See [SKILL.md](SKILL.md) for the format and options: colours, fonts, layout, exit style.
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install -r tools/requirements.txt
+.venv/bin/python tools/lyric_cards.py examples/example_lyrics.txt public/lyric/example/audio.m4a src/songs/mine.json --to 12
+npx remotion render src/index.ts LyricStatus out/mine.mp4 --props=src/songs/mine.json
+```
+
+## What's inside
+
+| Path | What |
+|---|---|
+| `SKILL.md` | Instructions Claude follows: style, JSON format, pipeline, QA |
+| `project/src/LyricStatus.tsx` | The Remotion composition (all animation is a pure function of the frame) |
+| `project/tools/lyric_cards.py` | Lyrics (+ optional LRC times) + audio → card JSON |
+| `project/tools/lyric-tap.html` | Tap-to-sync page for frame-accurate timing (open it locally) |
+| `project/public/lyric/fonts/` | Montserrat, Herr Von Muellerhoff, Mrs Saint Delafield, Monsieur La Doulaise (OFL) |
+| `project/public/lyric/example/` | Original synthetic demo beat |
+| `references/` | Renders of the example |
+
+## Music rights
+
+This tool doesn't include any songs. You need the rights (or a platform licence) for any music you put in a video you publish.
+
+## Licence
+
+Code: MIT (see `LICENSE`). Fonts: SIL Open Font License 1.1, by their authors (see the licence file next to each font).
