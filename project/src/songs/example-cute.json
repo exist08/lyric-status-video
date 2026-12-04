@@ -1,0 +1,60 @@
+{
+ "audio": "lyric/example/audio.m4a",
+ "audioOffset": 0,
+ "durationSec": 12,
+ "cards": [
+  {
+   "t": 0.17,
+   "top": "Raaton",
+   "script": "Mein"
+  },
+  {
+   "t": 1.503,
+   "top": "Teri",
+   "script": "Yaadein"
+  },
+  {
+   "t": 2.837,
+   "top": "Dil",
+   "script": "Ki baat"
+  },
+  {
+   "t": 4.17,
+   "top": "Bin",
+   "script": "Kahe"
+  },
+  {
+   "t": 5.503,
+   "top": "Sapno",
+   "script": "Mein"
+  },
+  {
+   "t": 6.837,
+   "top": "Tu hi",
+   "script": "Tu"
+  },
+  {
+   "t": 8.17,
+   "top": "Har",
+   "script": "Pal"
+  },
+  {
+   "t": 9.503,
+   "top": "Your Name",
+   "end": 11.4
+  }
+ ],
+ "theme": {
+  "topFont": "'LS Fredoka', sans-serif",
+  "topWeight": 700,
+  "topSize": 92,
+  "topTracking": 2,
+  "topShade": "#ffc2dc",
+  "scriptFont": "'LS Pacifico', cursive",
+  "scriptSize": 140,
+  "scriptWeight": 0,
+  "scriptDy": 0.85,
+  "scriptColor": "#ff6fb5",
+  "glow": "rgba(255,60,150,"
+ }
+}

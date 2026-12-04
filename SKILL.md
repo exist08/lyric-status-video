@@ -81,6 +81,18 @@ Bundled in `public/lyric/fonts/` (SIL Open Font License, licence files alongside
 | `LS MrsSaint` (Mrs Saint Delafield) | script | More formal, bigger loops. Try `scriptWeight: 2` |
 | `LS Monsieur` (Monsieur La Doulaise) | script | Very ornate. Short words only, `scriptSize: 170` |
 
+**Cute set.** For "cute", "bubbly" or love-song requests. Compare them in `references/cute_scripts.png` (row 1: Pacifico, Dancing Script, Cookie, Sofia; row 2: Grand Hotel, Great Vibes, Sacramento, Herr).
+
+| Family | Use | Tested values |
+|---|---|---|
+| `LS Fredoka` (variable 300-700) | rounded top word | `topWeight: 700, topSize: 92, topTracking: 2` |
+| `LS Pacifico` | bubbly script, the cute default | `scriptSize: 140, scriptWeight: 0, scriptDy: 0.85`. Its tall x-height hides a two-word top word at a lower `scriptDy` |
+| `LS Dancing` (Dancing Script, variable 400-700) | light handwriting | `scriptSize: 165, scriptWeight: 1.5, scriptDy: 0.6` |
+| `LS Cookie` / `LS Sofia` / `LS GrandHotel` | other cute scripts | `scriptSize` 190 / 150 / 165, `scriptWeight` 1 / 1 / 0.5, `scriptDy` 0.55-0.6 |
+| `LS GreatVibes` / `LS Sacramento` | elegant, thin | `scriptSize` 175 / 195, `scriptWeight` 1.5 / 2.5, `scriptDy` 0.6-0.65 |
+
+Pink cute theme, ready to use in `src/songs/example-cute.json`: Fredoka + Pacifico, `"scriptColor": "#ff6fb5", "glow": "rgba(255,60,150,", "topShade": "#ffc2dc"`.
+
 To add a font: put the file in `public/lyric/fonts/` and add `{ family: "LS Name", file: "..." }` to `LYRIC_FONTS`. Then set `theme.scriptFont` / `theme.topFont` and re-check `scriptSize`, `scriptDy` and `scriptWeight` on a still (each script font has a different x-height). For Devanagari/Gurmukhi top words, add a font that covers that script. This style usually uses romanized (Hinglish) lyrics.
 
 ## Pipeline
@@ -121,6 +133,8 @@ To add a font: put the file in `public/lyric/fonts/` and add `{ family: "LS Name
      - Check the result anyway:
        - Whisper steered by lyrics can "hear" lines that aren't there. In that song it wrote "jhaal jhaal" and "kar do" over an instrumental outro; they matched no card, so they did no harm.
        - For a line it misses or only half-finds, run it again with no `--lyrics` on a crop (`ffmpeg -ss A -t B`). Look at a zoomed spectrogram: `ffmpeg -i a.m4a -lavfi "showspectrumpic=s=1800x400:legend=1:stop=3000" s.png`. Sung vowels show as wavy (vibrato) harmonics; synths and pads show as straight lines.
+     - Whisper can drop a **repeated** line completely, then stretch the next word over the gap. If one word lasts more than ~1.5 s, or the lyrics have a line the transcript lacks, cut that stretch out (`ffmpeg -ss A -to B`), transcribe it alone without a prompt, add A to its times and merge it into the words file with its own phrase id. A line sung twice keeps the same spacing, so every word of the copy should sit the same number of seconds after the original. Check the onsets for that.
+     - No lyrics from the user? Transcribe without a prompt, write the cards from the transcript, and have the user check the spelling.
      - Use `--lang pa` for Punjabi, `en` for English, and so on. English Whisper models (`*.en`) cannot hear sung Hindi or Punjabi at all.
    - **Line times** (an LRC file, or line starts the user taps) → `lyric_cards.py`:
      - spreads cards inside each line by syllables (a line's last card holds longer),

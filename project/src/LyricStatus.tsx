@@ -15,6 +15,15 @@ export const LYRIC_FONTS: { family: string; file: string; weight?: string }[] = 
   { family: "LS Herr", file: "HerrVonMuellerhoff-Regular.ttf" },
   { family: "LS MrsSaint", file: "MrsSaintDelafield-Regular.ttf" },
   { family: "LS Monsieur", file: "MonsieurLaDoulaise-Regular.ttf" },
+  // "cute" set: rounded top word + bubbly/handwritten scripts
+  { family: "LS Fredoka", file: "Fredoka-VF.ttf", weight: "300 700" },
+  { family: "LS Pacifico", file: "Pacifico-Regular.ttf" },
+  { family: "LS Dancing", file: "DancingScript-VF.ttf", weight: "400 700" },
+  { family: "LS Cookie", file: "Cookie-Regular.ttf" },
+  { family: "LS Sofia", file: "Sofia-Regular.ttf" },
+  { family: "LS GrandHotel", file: "GrandHotel-Regular.ttf" },
+  { family: "LS GreatVibes", file: "GreatVibes-Regular.ttf" },
+  { family: "LS Sacramento", file: "Sacramento-Regular.ttf" },
 ];
 let fontsReady: Promise<unknown> | null = null;
 const loadLyricFonts = () =>

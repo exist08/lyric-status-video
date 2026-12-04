@@ -35,6 +35,10 @@ A song is a JSON file of cards (`src/songs/<name>.json`). Times come from:
 - an LRC file or line times (`tools/lyric_cards.py` spreads cards by syllables and snaps them to vocal onsets);
 - `tools/lyric-tap.html`: play the song and tap Space on every card. See [SKILL.md](SKILL.md) for the format and options: colours, fonts, layout, exit style.
 
+The default look is neon blue on white. For a softer, cute look (rounded Fredoka top word, bubbly pink Pacifico script) copy the `theme` from `src/songs/example-cute.json`:
+
+![Cute script fonts](references/cute_scripts.png)
+
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r tools/requirements.txt
 # automatic timing from the song itself (optional, downloads the Whisper model on first run):
@@ -55,7 +59,7 @@ npx remotion render src/index.ts LyricStatus out/mine.mp4 --props=src/songs/mine
 | `project/tools/lyric_cards.py` | Lyrics + audio (+ LRC times or Whisper word times) → card JSON |
 | `project/tools/asr_song_words.py` | Word times for sung lyrics with Whisper large-v3-turbo, steered by the lyrics (optional; ~1.6 GB model) |
 | `project/tools/lyric-tap.html` | Tap-to-sync page for frame-accurate timing (open it locally) |
-| `project/public/lyric/fonts/` | Montserrat, Herr Von Muellerhoff, Mrs Saint Delafield, Monsieur La Doulaise (OFL) |
+| `project/public/lyric/fonts/` | Montserrat, Herr Von Muellerhoff, Mrs Saint Delafield, Monsieur La Doulaise, plus a cute set: Fredoka, Pacifico, Dancing Script, Cookie, Sofia, Grand Hotel, Great Vibes, Sacramento (all OFL) |
 | `project/public/lyric/example/` | Original synthetic demo beat |
 | `references/` | Renders of the example |
 
