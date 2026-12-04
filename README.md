@@ -65,4 +65,4 @@ This tool doesn't include any songs. You need the rights (or a platform licence)
 
 ## Licence
 
-Code: MIT (see `LICENSE`). Fonts: SIL Open Font License 1.1, by their authors (see the licence file next to each font).
+Code: MIT (see `LICENSE`). Fonts: SIL Open Font License 1.1, by their authors (see `NOTICE.md` and the licence file next to each font).
