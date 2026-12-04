@@ -12,6 +12,14 @@ if no row has a time, cards are spread over --from..--to and snapped to vocal on
 fix it with tools/lyric-tap.html).
 A row without "/" or "|" is auto-split into 2-word cards: word 1 -> top, word 2 -> script.
 Times are absolute song times; --from/--to cut a clip out of the song (audioOffset is set for you).
+
+--words WORDS.json (from tools/asr_song_words.py, [[word, start, end, prob], ...]) times every card from
+speech-to-text instead: card words are matched to the heard words in order (Devanagari is transliterated,
+so romanized cards match Hindi transcripts), each card starts at its first heard word snapped to the
+strongest vocal onset near it, cards nobody sings are dropped (reported), the screen fades to black
+where the singing stops for --gap seconds between two Whisper phrases (a gap inside a phrase is a held
+note, so the card stays), and the last card holds to the end of the clip.
+LRC times in the lyrics are ignored in this mode.
 """
 import argparse, json, re, subprocess, sys
 import numpy as np
@@ -78,6 +86,122 @@ def parse(path):
     return rows
 
 
+# ---- speech-to-text alignment -------------------------------------------------------------------
+_V = {"अ": "a", "आ": "aa", "इ": "i", "ई": "ee", "उ": "u", "ऊ": "oo", "ए": "e", "ऐ": "ai", "ओ": "o", "औ": "au", "ऋ": "ri"}
+_M = {"ा": "aa", "ि": "i", "ी": "ee", "ु": "u", "ू": "oo", "े": "e", "ै": "ai", "ो": "o", "ौ": "au", "ृ": "ri",
+      "ं": "n", "ँ": "n", "ः": "h"}
+_C = dict(zip("कखगघङचछजझञटठडढणतथदधनपफबभमयरलवशषसह",
+              "k kh g gh n ch chh j jh n t th d dh n t th d dh n p ph b bh m y r l v sh sh s h".split()))
+_C.update({"ड़": "r", "ढ़": "rh", "क़": "q", "ख़": "kh", "ग़": "g", "ज़": "z", "फ़": "f"})
+
+
+def translit(w):
+    """Rough Devanagari -> Latin; anything else passes through."""
+    out, i = [], 0
+    w = w.replace("\u093c", "")  # nukta: base consonant is close enough
+    while i < len(w):
+        ch = w[i]
+        if ch in _C:
+            out.append(_C[ch])
+            nxt = w[i + 1] if i + 1 < len(w) else ""
+            if nxt == "्":
+                i += 1
+            elif nxt not in _M and nxt and "\u0900" <= nxt <= "\u097f":
+                out.append("a")  # inherent vowel (dropped at word end)
+        elif ch in _M:
+            out.append(_M[ch])
+        elif ch in _V:
+            out.append(_V[ch])
+        elif ch.isalpha() and not ("\u0900" <= ch <= "\u097f"):
+            out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def norm(w):
+    s = re.sub(r"[^a-z]", "", translit(w).lower())
+    for a_, b_ in (("w", "v"), ("ee", "i"), ("oo", "u"), ("aa", "a"), ("ph", "f"), ("z", "j"), ("q", "k")):
+        s = s.replace(a_, b_)
+    return re.sub(r"(.)\1+", r"\1", s)
+
+
+def sim(a, b):
+    import difflib
+    return difflib.SequenceMatcher(None, norm(a), norm(b)).ratio() if a and b else 0.0
+
+
+def align(lyr, heard):
+    """Global alignment of lyric tokens to heard tokens. Returns {lyric_index: heard_index}."""
+    n, m = len(lyr), len(heard)
+    GAP_L, GAP_H = -0.5, -0.35
+    D = np.zeros((n + 1, m + 1)); B = np.zeros((n + 1, m + 1), int)
+    D[1:, 0] = GAP_L * np.arange(1, n + 1); D[0, 1:] = GAP_H * np.arange(1, m + 1)
+    B[1:, 0] = 1; B[0, 1:] = 2
+    for i in range(1, n + 1):
+        for j in range(1, m + 1):
+            opts = (D[i - 1, j - 1] + 2 * sim(lyr[i - 1], heard[j - 1]) - 1.0, D[i - 1, j] + GAP_L, D[i, j - 1] + GAP_H)
+            B[i, j] = int(np.argmax(opts)); D[i, j] = opts[B[i, j]]
+    pairs, i, j = {}, n, m
+    while i > 0 or j > 0:
+        b = B[i, j]
+        if b == 0:
+            if sim(lyr[i - 1], heard[j - 1]) >= 0.6:
+                pairs[i - 1] = j - 1
+            i, j = i - 1, j - 1
+        elif b == 1:
+            i -= 1
+        else:
+            j -= 1
+    return pairs
+
+
+def phrase(words, i):
+    """Whisper phrase (segment) id of word i; older word files without one: a new phrase after a 0.6 s gap."""
+    if len(words[i]) > 4:
+        return words[i][4]
+    return sum(1 for k in range(1, i + 1) if words[k][1] - words[k - 1][2] > 0.6)
+
+
+def cards_from_words(flat, words, on, st, a, t1):
+    heard = [w[0] for w in words]
+    toks, owner = [], []
+    for k, (_, c, _) in enumerate(flat):
+        for w in (c["top"] + " " + c.get("script", "")).replace("-", " ").split():
+            toks.append(w); owner.append(k)
+    pairs = align(toks, heard)
+    out = []
+    for k, (_, c, _) in enumerate(flat):
+        idx = [pairs[i] for i, o in enumerate(owner) if o == k and i in pairs]
+        first_tok = next(i for i, o in enumerate(owner) if o == k)
+        if not idx:
+            print(f"  not sung in this audio, dropped: {c['top']} | {c.get('script', '')}", file=sys.stderr)
+            continue
+        h0, h1 = min(idx), max(idx)
+        s0, e0 = words[h0][1], words[h1][2]
+        phrase_first = h0 == 0 or phrase(words, h0) != phrase(words, h0 - 1)
+        if first_tok not in pairs:   # card's first word unheard: it was sung just before the next one
+            s0 -= 0.3
+        t = s0
+        if len(on):
+            if phrase_first and words[h0][2] - s0 > 0.9:
+                # Whisper pads the first word of a phrase back to the phrase start: the real start is
+                # the strongest onset inside the word. At the top of the audio, skip the music's entry hit
+                # (the loudest onset in the first 2 s), which Whisper's 0.00 start would otherwise catch.
+                lo = s0
+                if s0 < 0.3 and (on < 2.0).any():
+                    lo = on[np.argmax(np.where(on < 2.0, st, -1))] + 0.15
+                win = np.where((on >= lo) & (on <= words[h0][2] - 0.2))[0]
+                if len(win):
+                    t = on[win[np.argmax(st[win])]]
+            else:   # strongest nearby onset, weighted towards the Whisper time
+                near = np.where(np.abs(on - s0) <= 0.3)[0]
+                if len(near):
+                    w_ = st[near] * np.exp(-((on[near] - s0) / 0.15) ** 2)
+                    t = on[near[np.argmax(w_)]]
+        out.append([t - a.lead, e0, c, phrase(words, h0), phrase(words, h1)])
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("lyrics"); ap.add_argument("audio"); ap.add_argument("out")
@@ -87,6 +211,8 @@ def main():
     ap.add_argument("--lead", type=float, default=0.03, help="start cards this much before the onset")
     ap.add_argument("--tail", type=float, default=1.2, help="hold after last card if no --to")
     ap.add_argument("--public-audio", default=None, help="audio path under public/ for the props")
+    ap.add_argument("--words", default=None, help="word times from asr_song_words.py: time cards from speech-to-text")
+    ap.add_argument("--gap", type=float, default=1.5, help="--words: fade to black when singing stops this long")
     a = ap.parse_args()
 
     x = load(a.audio)
@@ -103,6 +229,34 @@ def main():
             if j == len(r["cards"]) - 1:
                 w *= 2.2  # singers hold the line's last word
             flat.append([r["t"] if j == 0 else None, c, w])
+
+    if a.words:
+        words = [w for w in json.load(open(a.words, encoding="utf-8")) if a.t0 - 0.5 <= w[1] < t1]
+        timed_cards = cards_from_words(flat, words, on, st, a, t1)
+        cards = []
+        for i, (t, e, c, p0, p1) in enumerate(timed_cards):
+            card = {"t": round(max(t, a.t0) - a.t0, 3), "top": c["top"]}
+            if c.get("script"):
+                card["script"] = c["script"]
+            nxt = timed_cards[i + 1][0] if i + 1 < len(timed_cards) else None
+            if nxt is None:
+                card["end"] = round(t1 - a.t0 - 0.6, 3)  # last card holds over the outro
+            elif timed_cards[i + 1][3] != p1 and nxt - e > a.gap:
+                # the singing stops (a new Whisper phrase starts after a gap): fade to black.
+                # Inside one phrase a gap is a held note, so the card stays.
+                card["end"] = round(e + 0.4 - a.t0, 3)
+            for k in ("exit", "layout"):
+                if k in c:
+                    card[k] = c[k]
+            cards.append(card)
+        durationSec = round(t1 - a.t0, 3)
+        props = {"audio": a.public_audio or "lyric/<name>/audio.m4a", "audioOffset": a.t0,
+                 "durationSec": durationSec, "cards": cards}
+        json.dump(props, open(a.out, "w"), indent=1, ensure_ascii=False)
+        for c in cards:
+            print(f'{c["t"]:7.2f}  {c["top"].upper():<14} {c.get("script", ""):<12} {"end " + str(c["end"]) if "end" in c else ""}')
+        print(f"{len(cards)} cards, {durationSec}s -> {a.out}", file=sys.stderr)
+        return
 
     if not timed:  # draft: spread by syllables over the clip, then snap harder
         tot = sum(w for _, _, w in flat)

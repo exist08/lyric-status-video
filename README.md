@@ -30,10 +30,18 @@ npx remotion render src/index.ts LyricStatus out/example.mp4          # renders 
 npm run studio                                                         # live preview
 ```
 
-A song is a JSON file of cards (`src/songs/<name>.json`). Times come from you, an LRC file, `tools/lyric_cards.py` (lyrics + line times → cards, snapped to vocal onsets), or `tools/lyric-tap.html` (play the song, tap Space on every card). See [SKILL.md](SKILL.md) for the format and options: colours, fonts, layout, exit style.
+A song is a JSON file of cards (`src/songs/<name>.json`). Times come from:
+- **speech-to-text:** `tools/asr_song_words.py` runs Whisper on the song, then `tools/lyric_cards.py --words` lines the cards up with the heard words, Hindi in Devanagari included;
+- an LRC file or line times (`tools/lyric_cards.py` spreads cards by syllables and snaps them to vocal onsets);
+- `tools/lyric-tap.html`: play the song and tap Space on every card. See [SKILL.md](SKILL.md) for the format and options: colours, fonts, layout, exit style.
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r tools/requirements.txt
+# automatic timing from the song itself (optional, downloads the Whisper model on first run):
+.venv/bin/pip install -r tools/requirements-asr.txt
+.venv/bin/python tools/asr_song_words.py song.m4a words.json --lang hi --lyrics lyrics_hindi.txt
+.venv/bin/python tools/lyric_cards.py cards.txt song.m4a src/songs/mine.json --words words.json
+# or from line times / no times:
 .venv/bin/python tools/lyric_cards.py examples/example_lyrics.txt public/lyric/example/audio.m4a src/songs/mine.json --to 12
 npx remotion render src/index.ts LyricStatus out/mine.mp4 --props=src/songs/mine.json
 ```
@@ -44,7 +52,8 @@ npx remotion render src/index.ts LyricStatus out/mine.mp4 --props=src/songs/mine
 |---|---|
 | `SKILL.md` | Instructions Claude follows: style, JSON format, pipeline, QA |
 | `project/src/LyricStatus.tsx` | The Remotion composition (all animation is a pure function of the frame) |
-| `project/tools/lyric_cards.py` | Lyrics (+ optional LRC times) + audio → card JSON |
+| `project/tools/lyric_cards.py` | Lyrics + audio (+ LRC times or Whisper word times) → card JSON |
+| `project/tools/asr_song_words.py` | Word times for sung lyrics with Whisper large-v3-turbo, steered by the lyrics (optional; ~1.6 GB model) |
 | `project/tools/lyric-tap.html` | Tap-to-sync page for frame-accurate timing (open it locally) |
 | `project/public/lyric/fonts/` | Montserrat, Herr Von Muellerhoff, Mrs Saint Delafield, Monsieur La Doulaise (OFL) |
 | `project/public/lyric/example/` | Original synthetic demo beat |

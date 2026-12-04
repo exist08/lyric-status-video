@@ -7,6 +7,7 @@ description: Make a vertical "black screen lyrics" status video (WhatsApp/Instag
 
 The skill folder has:
 - `project/`: a ready Remotion project with:
+  - `tools/asr_song_words.py` (Whisper word times for sung lyrics, optional),
   - the `LyricStatus` composition (`src/LyricStatus.tsx`),
   - bundled OFL fonts (`public/lyric/fonts/`),
   - an example song (`src/songs/example.json` + `public/lyric/example/audio.m4a`, an original synthetic beat),
@@ -27,6 +28,7 @@ Rules:
    cd lyric-video && npm install
    python3 -m venv .venv && .venv/bin/pip install -r tools/requirements.txt
    ```
+   For automatic timing from speech-to-text, also run `.venv/bin/pip install -r tools/requirements-asr.txt` (faster-whisper). Its model downloads on first use, so ask the user first.
 4. Smoke test: `npx remotion render src/index.ts LyricStatus out/example.mp4`. That gives 12 s of example cards with audio. `npm run studio` opens a live preview.
 
 ## Style (what the composition does)
@@ -60,7 +62,9 @@ Rules:
 ```
 - `t` is seconds from the start of the clip. `audioOffset` is where the clip starts in the song file.
 - A card lasts until the next card's `t` (or its own `end`). The fade happens inside that time.
-- A card with no `script` shows only the white word, centred. Use this for a credit card.
+- A card with no `script` shows only the white word, centred. Use this for a credit card or a short held word.
+- `"top": ""` with a `script` makes a script-only card, centred: good for the last held word over an instrumental outro.
+- Give a card an `end` where the singing stops for 1.5 s or more, so the screen fades to black in the pause instead of holding a word nobody is singing.
 - `layout`: `under` (default), `over`, `center`.
 - `theme` overrides any key of `DEFAULT_THEME` in `LyricStatus.tsx`: `topFont`, `topWeight`, `topSize`, `topColor`, `topShade`, `scriptFont`, `scriptSize`, `scriptColor`, `glow`, `scriptRotate`, `scriptDx`, `scriptDy`, `scriptWeight`, `inFrames`, `outFrames`, `zoomFrom`, `blurFrom`, `push`, `shimmerSec`, `y`, `bg`.
   - `glow` is `rgba(r,g,b,` without the alpha or the closing bracket.
@@ -99,6 +103,25 @@ To add a font: put the file in `public/lyric/fonts/` and add `{ family: "LS Name
    - `{exit=cut}` at the end of a row applies to its cards.
 4. **Timing.** Use the best source available:
    - **Exact times from the user** (LRC file, or "card at 0:43.2") → write them as `t` directly.
+   - **Speech-to-text (best automatic option, works for sung Hindi):** first ask the user before the one-time model download (~1.6 GB). Then:
+     ```bash
+     .venv/bin/pip install -r tools/requirements-asr.txt
+     .venv/bin/python tools/asr_song_words.py public/lyric/<name>/audio.m4a words.json --lang hi --lyrics lyrics_original.txt
+     .venv/bin/python tools/lyric_cards.py lyrics.txt public/lyric/<name>/audio.m4a src/songs/<name>.json --words words.json --public-audio lyric/<name>/audio.m4a
+     ```
+     - `asr_song_words.py` runs Whisper `large-v3-turbo`, steered by the lyrics as the user wrote them (any script). It takes ~3 min for 35 s on a laptop CPU.
+     - `lyrics.txt` holds the romanized cards, with no times.
+     - `--words` does all the timing:
+       - matches every card word to a heard word (Devanagari is transliterated, so `Jaagi` matches जागी),
+       - starts each card on the strongest vocal onset near its first word, and corrects Whisper's habit of stretching a phrase's first word back to the phrase start,
+       - fades to black in pauses between phrases, but keeps a card up through a held note inside a phrase,
+       - drops cards nobody sings, and prints them,
+       - holds the last card to the end of the clip.
+     - Tested on a 35 s Hindi song: all 12 cards within 0.01 s of hand timing. Two lyric lines the user had listed weren't sung in the clip, and were dropped.
+     - Check the result anyway:
+       - Whisper steered by lyrics can "hear" lines that aren't there. In that song it wrote "jhaal jhaal" and "kar do" over an instrumental outro; they matched no card, so they did no harm.
+       - For a line it misses or only half-finds, run it again with no `--lyrics` on a crop (`ffmpeg -ss A -t B`). Look at a zoomed spectrogram: `ffmpeg -i a.m4a -lavfi "showspectrumpic=s=1800x400:legend=1:stop=3000" s.png`. Sung vowels show as wavy (vibrato) harmonics; synths and pads show as straight lines.
+     - Use `--lang pa` for Punjabi, `en` for English, and so on. English Whisper models (`*.en`) cannot hear sung Hindi or Punjabi at all.
    - **Line times** (an LRC file, or line starts the user taps) → `lyric_cards.py`:
      - spreads cards inside each line by syllables (a line's last card holds longer),
      - snaps each card to the nearest vocal onset within ±0.12 s.
@@ -107,7 +130,6 @@ To add a font: put the file in `public/lyric/fonts/` and add `{ family: "LS Name
    .venv/bin/python tools/lyric_cards.py lyrics.txt public/lyric/<name>/audio.m4a src/songs/<name>.json --from 42.5 --to 63 --public-audio lyric/<name>/audio.m4a
    ```
    - **Frame-accurate fix-up:** the user opens `tools/lyric-tap.html` in a browser, loads the song, pastes the JSON (or `TOP | script` lines) and presses Start. They tap Space on each card's first syllable (Backspace undoes, ←/→ nudge one frame, click a card to replay it). Export → save over `src/songs/<name>.json`. A 20 s clip takes about a minute.
-   - Speech-to-text: English Whisper models cannot hear sung Hindi/Punjabi. A multilingual model (`large-v3`) plus vocal separation (demucs) can give word times. Both are large downloads, so ask first, and still check the result with the tap page.
 5. **Look check.** Render stills of a held frame for 2-3 cards and look at them:
    ```bash
    npx remotion still src/index.ts LyricStatus out/<name>_f40.png --frame=40 --props=src/songs/<name>.json
